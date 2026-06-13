@@ -386,6 +386,148 @@ uint16_t QActive_getQueueMin(uint_fast8_t const prio) {
 }
 
 //============================================================================
+#ifdef QACTIVE_CAN_FLUSH
+
+//............................................................................
+//! @public @memberof QActive
+uint_fast16_t QActive_flushEQueue(QActive * const me,
+    enum_t const startSig,
+    enum_t const endSig)
+{
+    #define QF_FLUSH_BATCH_SZ_ 8U
+
+    QEvt const *gcBatch[QF_FLUSH_BATCH_SZ_];
+    uint_fast16_t nFlushed = 0U;
+    uint_fast8_t nGc;
+
+    do {
+        nGc = 0U;
+
+        QF_CRIT_STAT
+        QF_CRIT_ENTRY();
+
+        QEvt const * const frontEvt = me->eQueue.frontEvt.e;
+        if (frontEvt == (QEvt *)0) {
+            QF_CRIT_EXIT();
+            break; // queue empty, nothing to flush
+        }
+
+        QEQueueCtr const end = me->eQueue.end;
+        QEQueueCtr const nFree = me->eQueue.nFree;
+
+        // total events in queue (frontEvt + ring)
+        QEQueueCtr const nTot = (end + 1U) - nFree;
+
+        Q_ASSERT_INCRIT(900, nTot > 0U);
+
+        QEQueueCtr const nRing = nTot - 1U;
+
+        // --- rebuild queue in-place via single-pass compaction ---
+        QEvt const *newFrontEvt = (QEvt *)0;
+        QEQueueCtr readPos  = me->eQueue.tail;
+        QEQueueCtr writePos = me->eQueue.tail;
+        QEQueueCtr nKeptInRing = 0U;
+
+        // process frontEvt
+        QSignal const fSig = (QSignal)frontEvt->sig;
+        if (((QSignal)fSig >= (QSignal)startSig)
+            && ((QSignal)fSig <= (QSignal)endSig)
+            && (nGc < QF_FLUSH_BATCH_SZ_))
+        {
+            gcBatch[nGc] = frontEvt;
+            ++nGc;
+        }
+        else {
+            newFrontEvt = frontEvt;
+        }
+
+        // walk ring events in FIFO order (tail, advancing CCW)
+        for (QEQueueCtr i = 0U; i < nRing; ++i) {
+            QEvt const * const e = me->eQueue.ring[readPos].e;
+
+            // advance read position counter-clockwise
+            if (readPos == 0U) {
+                readPos = end;
+            }
+            --readPos;
+
+            QSignal const eSig = (QSignal)e->sig;
+            if (((QSignal)eSig >= (QSignal)startSig)
+                && ((QSignal)eSig <= (QSignal)endSig)
+                && (nGc < QF_FLUSH_BATCH_SZ_))
+            {
+                // matching event -- collect for GC
+                gcBatch[nGc] = e;
+                ++nGc;
+            }
+            else {
+                // non-matching (or batch-full) -- keep in queue
+                if (newFrontEvt == (QEvt *)0) {
+                    newFrontEvt = e; // promote to frontEvt
+                }
+                else {
+                    me->eQueue.ring[writePos].e = e;
+                    // advance write position counter-clockwise
+                    if (writePos == 0U) {
+                        writePos = end;
+                    }
+                    --writePos;
+                    ++nKeptInRing;
+                }
+            }
+        }
+
+        // update queue state
+        me->eQueue.frontEvt.e = newFrontEvt;
+        me->eQueue.nFree = (end + 1U)
+            - ((newFrontEvt != (QEvt *)0) ? 1U : 0U)
+            - nKeptInRing;
+
+        if (nKeptInRing > 0U) {
+            me->eQueue.head = writePos;
+            // tail unchanged -- still points to oldest ring event
+        }
+        else {
+            // ring is empty -- reset indices
+            me->eQueue.head = 0U;
+            me->eQueue.tail = 0U;
+        }
+
+        // if queue became empty, remove from kernel readySet
+        if (newFrontEvt == (QEvt *)0) {
+#ifdef QXK_H_
+            if (me->super.state.act == Q_ACTION_CAST(0)) {
+                // extended thread (QXK) -- no readySet removal here
+            }
+            else {
+                QACTIVE_EQUEUE_FLUSH_DONE_(me);
+            }
+#else
+            QACTIVE_EQUEUE_FLUSH_DONE_(me);
+#endif // def QXK_H_
+        }
+
+        QF_CRIT_EXIT();
+
+        // GC collected events (outside critical section)
+#if (QF_MAX_EPOOL > 0U)
+        for (uint_fast8_t j = 0U; j < nGc; ++j) {
+            QF_gc(gcBatch[j]);
+        }
+#endif // (QF_MAX_EPOOL > 0U)
+
+        nFlushed += (uint_fast16_t)nGc;
+
+    } while (nGc == QF_FLUSH_BATCH_SZ_);
+
+    return nFlushed;
+
+    #undef QF_FLUSH_BATCH_SZ_
+}
+
+#endif // def QACTIVE_CAN_FLUSH
+
+//============================================================================
 #if (QF_MAX_TICK_RATE > 0U)
 
 //............................................................................

@@ -124,6 +124,13 @@
 //#define QACTIVE_CAN_STOP
 // </c>
 
+// <c1>Enable event queue flush API (QACTIVE_CAN_FLUSH)
+// <i>Provides QActive_flushEQueue() to selectively purge events
+// <i>from an AO's built-in queue by signal range.
+// <i>Useful for low-power mode entry and firmware upgrade transitions.
+//#define QACTIVE_CAN_FLUSH
+// </c>
+
 // <c1>Enable context switch callback *without* QS (QF_ON_CONTEXT_SW)
 // <i>Context switch callback QF_onContextSw() when Q_SPY is undefined.
 //#ifndef Q_SPY

@@ -100,6 +100,11 @@ extern QK QK_priv_;
     } \
 } while (false)
 
+#ifdef QACTIVE_CAN_FLUSH
+#define QACTIVE_EQUEUE_FLUSH_DONE_(me_) \
+    QPSet_remove(&QK_priv_.readySet, (uint_fast8_t)(me_)->prio)
+#endif // def QACTIVE_CAN_FLUSH
+
 // QMPool operations
 #define QF_EPOOL_TYPE_  QMPool
 #define QF_EPOOL_INIT_(p_, poolSto_, poolSize_, evtSize_) \

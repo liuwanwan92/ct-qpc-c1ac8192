@@ -554,6 +554,13 @@ uint16_t QActive_flushDeferred(QActive const * const me,
     struct QEQueue * const eq,
     uint_fast16_t const num);
 
+#ifdef QACTIVE_CAN_FLUSH
+//! @public @memberof QActive
+uint_fast16_t QActive_flushEQueue(QActive * const me,
+    enum_t const startSig,
+    enum_t const endSig);
+#endif // def QACTIVE_CAN_FLUSH
+
 //! @private @memberof QActive
 void QActive_evtLoop_(QActive * const me);
 
